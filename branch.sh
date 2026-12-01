@@ -2,7 +2,7 @@
 set -e
 url=https://code.exim.org/exim/exim.git
 package=exim
-tag=4.100.2
+tag=4.100.3
 #branch=exim-4.97+fixes
 branch=master
 out=$package-git.patch

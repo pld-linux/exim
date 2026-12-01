@@ -23,15 +23,15 @@ Summary:	University of Cambridge Mail Transfer Agent
 Summary(pl.UTF-8):	Agent Transferu Poczty Uniwersytetu w Cambridge
 Summary(pt_BR.UTF-8):	Servidor de correio eletrônico exim
 Name:		exim
-Version:	4.100.2
-Release:	3
+Version:	4.100.3
+Release:	1
 Epoch:		2
 License:	GPL v2+
 Group:		Networking/Daemons/SMTP
 Source0:	https://ftp.exim.org/pub/exim/exim4/%{name}-%{version}.tar.bz2
-# Source0-md5:	7ed18227f8426a080f60e14f26f91ff2
+# Source0-md5:	1324749436b30ab7c53b5f225e9eb1c1
 Source1:	https://ftp.exim.org/pub/exim/exim4/%{name}-html-%{version}.tar.bz2
-# Source1-md5:	9f42c57d05aaeb23ff1098168adf2a2a
+# Source1-md5:	fe411a44f3065be5963d38099adec3b2
 Source2:	%{name}.init
 Source3:	%{name}.cron.db
 Source4:	%{name}4.conf
@@ -66,7 +66,8 @@ Patch8:		%{name}-extract-leading-digits.patch
 Patch9:		%{name}-extract-field-bounds.patch
 Patch10:	%{name}-eval-overflow-check.patch
 Patch11:	%{name}-forall-json-unwrap.patch
-URL:		http://www.exim.org/
+Patch12:	%{name}-store-verify-format.patch
+URL:		https://www.exim.org/
 %{?with_sasl:BuildRequires:	cyrus-sasl-devel >= 2.1.0}
 BuildRequires:	db-devel
 %{?with_hiredis:BuildRequires:	hiredis-devel}
@@ -212,6 +213,7 @@ Pliki nagłówkowe dla Exima.
 %patch -P9 -p1
 %patch -P10 -p1
 %patch -P11 -p1
+%patch -P12 -p1
 
 # fixup version
 sed -i 's/^[[:space:]]*#define[[:space:]]\+EXIM_RELEASE_VERSION[[:space:]]\+".*"/#define EXIM_RELEASE_VERSION "%{version}"/' src/version.h

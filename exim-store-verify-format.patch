@@ -1,0 +1,14 @@
+store_verify_range() prints the int line number with %s, so the die
+message for a range crossing blocks reads a bogus pointer instead.
+
+--- a/src/store.c
++++ b/src/store.c
+@@ -1199,7 +1199,7 @@ if (len == 0) return;
+ 
+ (void)  pool_for_pointer(start + len - 1, &b2, func, line);
+ if (b1 != b2)
+-  log_write_die(LOG_MAIN, "memory range crosses blocks, at %s %s", func, line);
++  log_write_die(LOG_MAIN, "memory range crosses blocks, at %s %d", func, line);
+ }
+ 
+ /*************************************************
