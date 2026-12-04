@@ -1,0 +1,229 @@
+pdkim: treat a signature as invalid (reason domain_mismatch) when its i=
+domain is not d= or below it (RFC 6376 3.5, 6.1.1), or not d= itself when
+the key has t=s (3.10); compare as A-labels (RFC 8616 5).  An empty i=,
+or an i= domain that is not LDH labels, is invalid; t= flags are matched
+as whole names, so t=x-sample no longer sets "s".  The check follows the
+key lookup, so $dkim_key_testing stays set for a signature it rejects;
+when the key cannot be used, an i= outside d= is still domain_mismatch.  A
+non-empty identity stays in $dkim_signers; ACLs matching it must check
+$dkim_verify_status.
+
+--- a/src/miscmods/dkim.c
++++ b/src/miscmods/dkim.c
+@@ -435,6 +435,10 @@ else
+ 	  logmsg = string_cat(logmsg, US"unsupported DKIM version]");
+ 	  break;
+ 
++	case PDKIM_VERIFY_INVALID_DOMAIN_MISMATCH:
++	  logmsg = string_cat(logmsg, US"malformed i= or i= domain disallowed by d= or key t=s]");
++	  break;
++
+ 	default:
+ 	  logmsg = string_cat(logmsg, US"unspecified problem]");
+ 	}
+@@ -865,6 +869,7 @@ switch (what)
+       case PDKIM_VERIFY_INVALID_PUBKEY_KEYSIZE:	return US"pubkey_too_short";
+       case PDKIM_VERIFY_FAIL_BODY:		return US"bodyhash_mismatch";
+       case PDKIM_VERIFY_FAIL_MESSAGE:		return US"signature_incorrect";
++      case PDKIM_VERIFY_INVALID_DOMAIN_MISMATCH:	return US"domain_mismatch";
+       }
+ 
+   default:
+@@ -1263,6 +1268,9 @@ for (pdkim_signature * sig = dkim_signatures; sig; sig = sig->next)
+         case PDKIM_VERIFY_INVALID_DKIM_VERSION:
+           g = string_cat(g, US"neutral (unsupported DKIM version)\n\t\t");
+           break;
++        case PDKIM_VERIFY_INVALID_DOMAIN_MISMATCH:
++          g = string_cat(g, US"permerror (malformed i= or i= domain disallowed by d= or key t=s)\n\t\t");
++          break;
+         default:
+           g = string_cat(g, US"permerror (unspecified problem)\n\t\t"); break;
+ 	}
+--- a/src/miscmods/dmarc_native.c
++++ b/src/miscmods/dmarc_native.c
+@@ -493,6 +493,7 @@ if (!dmarc_abort && !sender_host_authenticated)
+        ves == PDKIM_VERIFY_INVALID_BUFFER_SIZE        ? ARES_RESULT_PERMERROR :
+        ves == PDKIM_VERIFY_INVALID_PUBKEY_DNSRECORD   ? ARES_RESULT_PERMERROR :
+        ves == PDKIM_VERIFY_INVALID_PUBKEY_IMPORT      ? ARES_RESULT_PERMERROR :
++       ves == PDKIM_VERIFY_INVALID_DOMAIN_MISMATCH    ? ARES_RESULT_PERMERROR :
+        ARES_RESULT_UNKNOWN :
+       ARES_RESULT_UNKNOWN;
+ 
+--- a/src/miscmods/pdkim/pdkim.c
++++ b/src/miscmods/pdkim/pdkim.c
+@@ -189,6 +189,7 @@ switch(ext_status)
+   case PDKIM_VERIFY_INVALID_PUBKEY_KEYSIZE: return "PDKIM_VERIFY_INVALID_PUBKEY_KEYSIZE";
+   case PDKIM_VERIFY_INVALID_SIGNATURE_ERROR: return "PDKIM_VERIFY_INVALID_SIGNATURE_ERROR";
+   case PDKIM_VERIFY_INVALID_DKIM_VERSION: return "PDKIM_VERIFY_INVALID_DKIM_VERSION";
++  case PDKIM_VERIFY_INVALID_DOMAIN_MISMATCH: return "PDKIM_VERIFY_INVALID_DOMAIN_MISMATCH";
+   default: return "PDKIM_VERIFY_UNKNOWN";
+   }
+ }
+@@ -529,7 +530,9 @@ for (uschar * p = raw_hdr; ; p++)
+       /* We must have both tag and value, and tags must be one char except
+       for the possibility of "bh". */
+ 
+-      if (  cur_tag && cur_val
++      if (cur_tag && !cur_val && cur_tag->ptr == 1 && *cur_tag->s == 'i')
++	sig->identity_empty = TRUE;
++      else if (  cur_tag && cur_val
+ 	 && (cur_tag->ptr == 1 || *cur_tag->s == 'b')
+ 	 )
+         {
+@@ -696,8 +699,15 @@ for (const uschar * ele = raw_record, * tspec, * end, * val; *ele; ele = end)
+       case 'n': pub->notes = pdkim_decode_qp(val);	break;
+       case 'p': pdkim_decode_base64(val, &pub->key);	break;
+       case 's': pub->srvtype = val;			break;
+-      case 't': if (Ustrchr(val, 'y')) pub->testing = 1;
+-		if (Ustrchr(val, 's')) pub->no_subdomaining = 1;
++      case 't': for (const uschar * f = val, * e; *f; f = *e ? e + 1 : e)
++		  {		/* t= is a colon-separated list of flag names */
++		  int n;
++		  Uskip_whitespace(&f);
++		  e = Ustrchrnul(f, ':');
++		  for (n = e - f; n > 0 && isspace(f[n-1]); ) n--;
++		  if (n == 1 && *f == 'y') pub->testing = 1;
++		  if (n == 1 && *f == 's') pub->no_subdomaining = 1;
++		  }
+ 		break;
+       default:  goto bad_tag;
+       }
+@@ -1356,6 +1366,55 @@ if (excess > 0)
+ }
+ 
+ 
++/* RFC 6376 3.5: the i= domain is an RFC 5321 Domain - LDH labels of 1-63
++octets not starting or ending with a hyphen, 253 octets in all (RFC 1035 2.3.4) */
++
++static BOOL
++pdkim_domain_ok(const uschar * s)
++{
++const uschar * start = s;
++for (;;)
++  {
++  const uschar * label = s;
++  if (!isalnum(*s)) return FALSE;
++  while (isalnum(*s) || *s == '-') s++;
++  if (s[-1] == '-' || s - label > 63) return FALSE;
++  if (!*s) return s - start <= 253;
++  if (*s++ != '.') return FALSE;
++  }
++}
++
++/* RFC 6376 3.5: the i= domain must be d= or a subdomain of it; with key
++flag t=s (3.10) it must be d= itself.  No i= means "@d", which always fits.
++Either tag may use U-labels (RFC 8616 5), so compare A-labels. */
++
++static BOOL
++pdkim_auid_ok(const pdkim_signature * sig, BOOL exact)
++{
++const uschar * idom, * dom = sig->domain;
++int ilen, dlen;
++
++if (sig->identity_empty) return FALSE;
++if (!sig->identity) return TRUE;
++if (!(idom = Ustrrchr(sig->identity, '@'))) return FALSE;
++idom++;
++#ifdef SUPPORT_I18N
++  {
++  uschar * err = NULL;
++  if (  !(idom = string_domain_utf8_to_alabel(idom, &err))
++     || !(dom = string_domain_utf8_to_alabel(dom, &err)))
++    return FALSE;
++  }
++#endif
++if (!pdkim_domain_ok(idom)) return FALSE;
++ilen = Ustrlen(idom);
++dlen = Ustrlen(dom);
++if (ilen == dlen) return strcmpic(idom, dom) == 0;
++return !exact && ilen > dlen && idom[ilen - dlen - 1] == '.'
++  && strcmpic(idom + ilen - dlen, dom) == 0;
++}
++
++
+ static pdkim_pubkey *
+ pdkim_key_from_dns(pdkim_ctx * ctx, pdkim_signature * sig, ev_ctx * vctx,
+   const uschar ** errstr)
+@@ -1841,12 +1900,30 @@ for (pdkim_signature * sig = ctx->sig; sig; sig = sig->next)
+ 
+     if (!(sig->pubkey = pdkim_key_from_dns(ctx, sig, &vctx, err)))
+       {
++      /* An i= outside d= shows in the header alone, and is permanent */
++      if (!pdkim_auid_ok(sig, FALSE))
++	{
++	sig->verify_status     = PDKIM_VERIFY_INVALID;
++	sig->verify_ext_status = PDKIM_VERIFY_INVALID_DOMAIN_MISMATCH;
++	}
+       log_write(LOG_MAIN, "DKIM: %s%s %s%s [failed key import]",
+ 	sig->domain   ? "d=" : "", sig->domain   ? sig->domain   : US"",
+ 	sig->selector ? "s=" : "", sig->selector ? sig->selector : US"");
+       goto NEXT_VERIFY;
+       }
+ 
++    /* Checked once the key is known: t=s narrows the test, and the ACL still
++    gets the key flags ($dkim_key_testing) of a signature rejected here */
++
++    if (!pdkim_auid_ok(sig, sig->pubkey->no_subdomaining))
++      {
++      DEBUG(acl) debug_printf(
++	  "malformed i=, or i= domain disallowed by d= or key t=s\n");
++      sig->verify_status     = PDKIM_VERIFY_INVALID;
++      sig->verify_ext_status = PDKIM_VERIFY_INVALID_DOMAIN_MISMATCH;
++      goto NEXT_VERIFY;
++      }
++
+     /* If the pubkey limits to a list of specific hashes, ignore sigs that
+     do not have the hash part of the sig algorithm matching */
+ 
+--- a/src/miscmods/pdkim/pdkim.h
++++ b/src/miscmods/pdkim/pdkim.h
+@@ -86,6 +86,7 @@
+ #define PDKIM_VERIFY_INVALID_PUBKEY_KEYSIZE       8
+ #define PDKIM_VERIFY_INVALID_SIGNATURE_ERROR      9
+ #define PDKIM_VERIFY_INVALID_DKIM_VERSION         10
++#define PDKIM_VERIFY_INVALID_DOMAIN_MISMATCH      11
+ 
+ /* -------------------------------------------------------------------------- */
+ /* Some parameter values */
+@@ -181,6 +182,7 @@ typedef struct pdkim_signature {
+ 
+   /* (i=) The identity as given in the signature */
+   uschar *identity;
++  BOOL identity_empty;		/* i= present with no value; identity stays NULL */
+ 
+   /* (t=) Timestamp of signature creation */
+   unsigned long created;
+--- a/doc/spec.txt
++++ b/doc/spec.txt
+@@ -39204,6 +39204,12 @@
+         DKIM verification. It may of course also mean that the signature is
+         forged.
+ 
++      o domain_mismatch (when $dkim_verify_status="invalid"): The i= domain
++        is neither the d= domain nor a subdomain of it, or it is a subdomain
++        while the key has the t=s flag, or the i= tag is present but empty,
++        or its domain is not a valid domain name (LDH labels).
++        A non-empty rejected identity is still listed in $dkim_signers.
++
+     This variable can be overwritten, with any value, using an ACL 'set'
+     modifier.
+ 
+--- a/exim-html-4.100.3/exim-html-4.100.3/doc/html/spec_html/ch-dkim_spf_srs_and_dmarc.html
++++ b/exim-html-4.100.3/exim-html-4.100.3/doc/html/spec_html/ch-dkim_spf_srs_and_dmarc.html
+@@ -720,6 +720,16 @@
+ DKIM verification. It may of course also mean that the signature is forged.
+ </p>
+ </li>
++<li>
++<p>
++<span class="docbook_option">domain_mismatch</span> (when <span class="docbook_option">$dkim_verify_status</span>="invalid"): The i= domain
++is neither the d= domain nor a subdomain of it, or it is a subdomain
++while the key has the t=s flag, or the i= tag is present but empty,
++or its domain is not a valid domain name (LDH labels).
++A non-empty rejected identity is still listed in
++<span class="docbook_option">$dkim_signers</span>.
++</p>
++</li>
+ </ul>
+ <p>
+ This variable can be overwritten, with any value, using an ACL ’set’ modifier.

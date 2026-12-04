@@ -24,7 +24,7 @@ Summary(pl.UTF-8):	Agent Transferu Poczty Uniwersytetu w Cambridge
 Summary(pt_BR.UTF-8):	Servidor de correio eletrônico exim
 Name:		exim
 Version:	4.100.3
-Release:	2
+Release:	3
 Epoch:		2
 License:	GPL v2+
 Group:		Networking/Daemons/SMTP
@@ -67,6 +67,13 @@ Patch9:		%{name}-extract-field-bounds.patch
 Patch10:	%{name}-eval-overflow-check.patch
 Patch11:	%{name}-forall-json-unwrap.patch
 Patch12:	%{name}-store-verify-format.patch
+Patch13:	%{name}-dmarc-domain-compare.patch
+Patch14:	%{name}-dmarc-tag-case.patch
+Patch15:	%{name}-dkim-auid-domain.patch
+Patch16:	%{name}-dmarc-txt-record.patch
+Patch17:	%{name}-dmarc-empty-tag.patch
+Patch18:	%{name}-dmarc-ruf-size.patch
+Patch19:	%{name}-dmarc-test-mode.patch
 URL:		https://www.exim.org/
 %{?with_sasl:BuildRequires:	cyrus-sasl-devel >= 2.1.0}
 BuildRequires:	db-devel
@@ -214,6 +221,13 @@ Pliki nagłówkowe dla Exima.
 %patch -P10 -p1
 %patch -P11 -p1
 %patch -P12 -p1
+%patch -P13 -p1
+%patch -P14 -p1
+%patch -P15 -p1
+%patch -P16 -p1
+%patch -P17 -p1
+%patch -P18 -p1
+%patch -P19 -p1
 
 # fixup version
 sed -i 's/^[[:space:]]*#define[[:space:]]\+EXIM_RELEASE_VERSION[[:space:]]\+".*"/#define EXIM_RELEASE_VERSION "%{version}"/' src/version.h

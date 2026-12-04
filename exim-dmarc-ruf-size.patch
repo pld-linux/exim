@@ -1,0 +1,35 @@
+DMARC: drop a trailing "!size" report size limit (RFC 7489 6.2) from a
+ruf= URI before using it as the forensic report recipient; the report went
+to "user@example.com!10m".  Any other "!" is left in the address.
+
+--- a/src/miscmods/dmarc_common.c
++++ b/src/miscmods/dmarc_common.c
+@@ -162,6 +162,20 @@ eb->next  = NULL;
+ return eblock;
+ }
+ 
++/* RFC 7489 6.2 :- a report URI may end with "!", digits and an optional unit
++(k, m, g, t): a report size limit, which is not part of the address.
++Return the length of the URI without it. */
++
++static int
++dmarc_uri_len(const uschar * uri)
++{
++int len = Ustrlen(uri), n = len;
++
++if (n > 0 && Ustrchr("kmgtKMGT", uri[n-1])) n--;
++while (n > 0 && isdigit(uri[n-1])) n--;
++return n > 0 && uri[n-1] == '!' && isdigit(uri[n]) ? n - 1 : len;
++}
++
+ void
+ dmarc_send_forensic_report(const uschar ** ruf)
+ {
+@@ -195,6 +209,7 @@ for (int c = 0; ruf[c]; c++)
+     continue;
+   /* Move to first character past the colon */
+   recipient += 7;
++  recipient = string_copyn(recipient, dmarc_uri_len(recipient));
+   DEBUG(receive)
+     debug_printf_indent("DMARC forensic report to %s%s\n", recipient,
+ 	 host_checking || f.running_in_test_harness ? " (not really)" : "");

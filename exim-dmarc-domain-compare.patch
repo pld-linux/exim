@@ -1,0 +1,57 @@
+DMARC native: compare domains case-insensitively and as A-labels (RFC 7489
+3.1, RFC 9989 4.4, RFC 8616 6).  The 5322.From domain keeps its case,
+so From: x@Example.com failed strict alignment against SPF/DKIM
+example.com; a U-label d= never matched the A-label From: domain.
+
+--- a/src/miscmods/dmarc_common.c
++++ b/src/miscmods/dmarc_common.c
+@@ -321,7 +321,7 @@ if (!(s = dmarc_lookup_regdom(dmarc_header_from_sender)))
+ 
+ /* RFC 7489 6.6.3 step 3: if the Organizational Domain differs */
+ 
+-if (Ustrcmp(s, dmarc_header_from_sender) == 0)
++if (strcmpic(s, dmarc_header_from_sender) == 0)
+   return NULL;
+ 
+ return dmarc_dns_lookup(*used_dom_p = s);
+--- a/src/miscmods/dmarc_native.c
++++ b/src/miscmods/dmarc_native.c
+@@ -269,11 +269,21 @@ static BOOL
+ identifier_aligned(const uschar * a, const uschar * b, const uschar * mode)
+ {
+ BOOL res;
++uschar * err = NULL;
++
++/* RFC 8616 6 - compare as A-labels; d= and MAIL FROM may carry U-labels */
++
++if (  !(a = string_domain_utf8_to_alabel(a, &err))
++   || !(b = string_domain_utf8_to_alabel(b, &err)))
++  {
++  DEBUG(receive) debug_printf_indent("DMARC aligned: %s\n", err);
++  return FALSE;
++  }
+ 
+ /* RFC 7489 3.3.1 - In strict mode, only an exact match */
+ 
+ if (*mode == 's')
+-  res = Ustrcmp(a, b) == 0;
++  res = strcmpic(a, b) == 0;
+ 
+ /* RFC 7489 3.3.1 - In relaxed mode, the Organizational Domains of both */
+ else
+@@ -281,13 +291,13 @@ else
+   /* - if there is an exact match, the ODs will also match -
+   so check that first to save on regdom lookups. */
+ 
+-  if (Ustrcmp(a, b) == 0)
++  if (strcmpic(a, b) == 0)
+     res = TRUE;
+   else
+     {
+     a = dmarc_lookup_regdom(a);
+     b = dmarc_lookup_regdom(b);
+-    res = a && b && Ustrcmp(a, b) == 0;
++    res = a && b && strcmpic(a, b) == 0;
+     }
+   }
+ DEBUG(receive)

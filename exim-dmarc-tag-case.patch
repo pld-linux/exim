@@ -1,0 +1,87 @@
+DMARC native: match policy record tag names, keyword values and the
+mailto: scheme caselessly.  RFC 7489 6.4 and RFC 9989 4.8 ABNF strings
+are case-insensitive (RFC 5234 2.3), as is a URI scheme (RFC 3986 3.1);
+only "DMARC1" is case-sensitive.  "p=Reject" was dropped as invalid and
+the domain got no DMARC enforcement at all.  Forensic reports keep the
+ruf local-part as published (RFC 5321 2.4).
+
+--- a/src/miscmods/dmarc_common.c
++++ b/src/miscmods/dmarc_common.c
+@@ -189,8 +189,9 @@ eblock = add_to_eblock(eblock, US"DMARC Results", dmarc_status_text);
+ 
+ for (int c = 0; ruf[c]; c++)
+   {
+-  uschar * recipient = string_copylc(ruf[c]);
+-  if (Ustrncmp(recipient, "mailto:",7))
++  /* RFC 3986 3.1 scheme is caseless; RFC 5321 2.4 local-part is not */
++  const uschar * recipient = ruf[c];
++  if (strncmpic(recipient, US"mailto:", 7))
+     continue;
+   /* Move to first character past the colon */
+   recipient += 7;
+--- a/src/miscmods/dmarc_native.c
++++ b/src/miscmods/dmarc_native.c
+@@ -41,7 +41,7 @@ dmarc_local_init(void)
+ {
+ if (!dmarc_regex_uri)
+   dmarc_regex_uri = regex_must_compile(US "^mailto:[^@]+@[^ !]+(?:[ !]|$)",
+-							MCS_CACHEABLE, FALSE);
++					MCS_CACHEABLE | MCS_CASELESS, FALSE);
+ if (!dmarc_regex_pct)
+   dmarc_regex_pct = regex_must_compile(US "^\\d{1,3}$",  MCS_CACHEABLE, FALSE);
+ if (!dmarc_regex_ri)
+@@ -170,23 +170,25 @@ typedef struct dmarc_policy_record {
+ typedef struct tag {
+   const uschar * name;
+   unsigned	 offset;
++  BOOL		 keyword;	/* value is an ABNF literal, so caseless */
+   BOOL		(*verify)(const uschar *);
+ } tag;
+-#define TAG(field) {.name = US mac_expanded_string(field), \
++#define TAG(field, kw) {.name = US mac_expanded_string(field), \
+ 		    .offset = offsetof(dmarc_policy_record, field), \
++		    .keyword = kw, \
+ 		    .verify = dmarc_tag_vfy_ ## field }
+ tag policy_tags[] = {
+-  TAG(adkim),
+-  TAG(aspf),
+-  TAG(fo),
+-  TAG(p),
+-  TAG(pct),
+-  TAG(rf),
+-  TAG(ri),
+-  TAG(rua),
+-  TAG(ruf),
+-  TAG(sp),
+-  TAG(v),
++  TAG(adkim, TRUE),
++  TAG(aspf, TRUE),
++  TAG(fo, TRUE),
++  TAG(p, TRUE),
++  TAG(pct, FALSE),
++  TAG(rf, TRUE),
++  TAG(ri, FALSE),
++  TAG(rua, FALSE),
++  TAG(ruf, FALSE),
++  TAG(sp, TRUE),
++  TAG(v, FALSE),
+ };
+ #undef TAG
+ 
+@@ -220,7 +222,7 @@ if (s == tagrecord)
+ /* search for tag name in our table of known ones */
+ for (tag * ptp = policy_tags; ptp < policy_tags + nelem(policy_tags); ptp++)
+  {
+-  if (  Ustrncmp(ptp->name, tagrecord, s - tagrecord) == 0
++  if (  strncmpic(ptp->name, tagrecord, s - tagrecord) == 0
+      && Ustrlen(ptp->name) == s - tagrecord)
+ 
+     {			/* match; copy tag value to policy record struct */
+@@ -231,6 +233,7 @@ for (tag * ptp = policy_tags; ptp < policy_tags + nelem(policy_tags); ptp++)
+ /* RFC 6736 3.2 ignore whitespace between = and value */
+     s = e + 1;
+     Uskip_whitespace(&s);
++    if (ptp->keyword) s = string_copylc(s);
+ 
+     if (ptp->verify(s))
+       {

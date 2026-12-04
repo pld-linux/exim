@@ -1,0 +1,72 @@
+DMARC: join the character-strings of a TXT record before parsing (RFC 7489
+6.1, RFC 9989 4.5) and recognise the version tag per the ABNF (RFC 9989
+4.8): "v"/"V", whitespace around "=" and before ";".  A long record split
+into two strings, or "v = DMARC1;", was treated as no record.
+
+--- a/src/miscmods/dmarc_common.c
++++ b/src/miscmods/dmarc_common.c
+@@ -209,6 +209,22 @@ for (int c = 0; ruf[c]; c++)
+ }
+ 
+ 
++/* RFC 9989 4.8 :- dmarc-version = "v" *WSP "=" *WSP %s"DMARC1", followed by
++a dmarc-sep or the end.  Only the "DMARC1" literal is case-sensitive. */
++
++static BOOL
++dmarc_record_is_v1(const uschar * s)
++{
++if (*s != 'v' && *s != 'V') return FALSE;
++for (s++; *s == ' ' || *s == '\t'; ) s++;
++if (*s++ != '=') return FALSE;
++while (*s == ' ' || *s == '\t') s++;
++if (Ustrncmp(s, "DMARC1", 6) != 0) return FALSE;
++for (s += 6; *s == ' ' || *s == '\t'; ) s++;
++return *s == ';' || !*s;
++}
++
++
+ /* Look up a DNS dmarc record for the given domain.  Return it or NULL */
+ 
+ const uschar *
+@@ -230,20 +246,32 @@ if (dns_lookup(dnsa, string_sprintf("_dmarc.%s", dom), T_TXT, NULL)
+   for (dns_record * rr = dns_next_rr(dnsa, &dnss, RESET_ANSWERS); rr;
+        rr = dns_next_rr(dnsa, &dnss, RESET_NEXT))
+     {
+-    const uschar * rdata = rr->data;
+-    int len = rdata[0];
+-
+-    if (len > 511) len = 127;
+-    rdata++;
++    gstring * g = NULL;
++    const uschar * rec;
+ 
+ /* RFC 7489 6.6.1 :- policy record is a TXT record */
+-/* RFC 7489 6.6.3 step 2: ignore records not starting "v=DMARC1;"
++    if (rr->type != T_TXT) continue;
++
++/* RFC 7489 6.1 :- a record split into several strings is their
++   concatenation.  A string overrunning the RR (RFC 1035 3.3) means this is
++   not a DMARC record.  The record is a C string, so a NUL octet ends it. */
++    for (int off = 0; off < rr->size; )
++      {
++      int slen = rr->data[off++];
++      if (slen > rr->size - off)
++	{ g = NULL; break; }
++      g = string_catn(g, rr->data + off, slen);
++      off += slen;
++      }
++    if (!g) continue;
++    rec = string_from_gstring(g);
++
++/* RFC 7489 6.6.3 step 2: ignore records not starting "v=DMARC1"
+    (also noted in 6.3 for the v tag) */
+ 
+-    if (  rr->type == T_TXT && len > 9
+-       && Ustrncmp(rdata, "v=DMARC1;", 9) == 0)
++    if (dmarc_record_is_v1(rec))
+       if (!res)
+-	res = string_copyn_taint(rdata, len, GET_TAINTED);	/*XXX*/
++	res = string_copy_taint(rec, GET_TAINTED);
+       else
+ /* RFC 7489 6.6.3 step 5: multiple records are treated as no record */
+ 	{

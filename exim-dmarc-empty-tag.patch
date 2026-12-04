@@ -1,0 +1,35 @@
+DMARC native: split the policy record on every ';'.  The Exim list
+splitter takes ";;" as a literal ';', so a record published by the domain
+owner as "v=DMARC1; p=reject;; aspf=s" lost its p= tag and the domain got
+no enforcement.  An empty tag-spec is a syntax error and is ignored like
+any other (RFC 7489 6.3, RFC 9989 4.8); "v=DMARC1" stays the first tag.
+
+--- a/src/miscmods/dmarc_native.c
++++ b/src/miscmods/dmarc_native.c
+@@ -254,14 +254,20 @@ return FALSE;
+ static BOOL
+ dmarc_local_parse_policy(const uschar * rr, dmarc_policy_record * prp)
+ {
+-/* RFC 6376 3.2 :- a taglist is a ;-sep list of tagspec */
+-int sep = ';';
+-
++/* RFC 6376 3.2 :- a taglist is a ;-sep list of tagspec.  Split on every ;
++as string_nextinlist() would take ";;" as data and glue two tags together. */
+ /* RFC 6736 3.2 :- ignore whitespace preceding tag-name and after value */
+-/* RFC 7489 6.3 :- syntax errors and unknown tags are ignored */
++/* RFC 7489 6.3, RFC 9989 4.8 :- syntax errors (an empty tagspec too) and
++unknown tags are ignored */
+ 
+-for (uschar * tagspec; tagspec = string_nextinlist(&rr, &sep, NULL, 0); )
+-  (void) parse_tag(tagspec, prp);
++for (const uschar * s = rr, * e; *s; s = *e ? e + 1 : e)
++  {
++  int len;
++  Uskip_whitespace(&s);
++  e = Ustrchrnul(s, ';');
++  for (len = e - s; len > 0 && isspace(s[len-1]); ) len--;
++  if (len) (void) parse_tag(string_copyn(s, len), prp);
++  }
+ 
+ return TRUE;
+ }

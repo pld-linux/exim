@@ -1,0 +1,119 @@
+DMARC native: honour the t= tag (RFC 9989 4.7).  With t=y the domain owner
+is testing the policy: apply the one a level below the published one
+(reject -> quarantine, quarantine -> none).  $dmarc_domain_policy keeps the
+published value, $dmarc_status has the applied one.  Only the disposition
+changes: Authentication-Results still says dmarc=fail and a forensic report
+is still sent.
+
+--- a/src/miscmods/dmarc_native.c
++++ b/src/miscmods/dmarc_native.c
+@@ -85,7 +85,7 @@ return rarray;
+ 
+ 
+ static void
+-dmarc_maybe_send_forensic(const uschar * ruf)
++dmarc_maybe_send_forensic(const uschar * ruf, BOOL lowered)
+ {
+ /* Earlier ACL does not have *required* control=dmarc_enable_forensic */
+ if (!f.dmarc_enable_forensic)
+@@ -103,6 +103,7 @@ if (   dmarc_policy == DMARC_POLICY_REJECT
+     && dmarc_action == DMARC_RESULT_REJECT
+    ||  dmarc_policy == DMARC_POLICY_NONE
+     && dmarc_action == DMARC_RESULT_QUARANTINE
++   ||  lowered
+    )
+   {
+ /* RFC 7489 6.3 - ruf is a comma-sep list */
+@@ -150,6 +151,8 @@ static BOOL dmarc_tag_vfy_ruf(const uschar * val)
+ { return dmarc_vfy_fbl(val); }
+ static BOOL dmarc_tag_vfy_sp(const uschar * val)
+ { return dmarc_vfy_policy(val); }
++static BOOL dmarc_tag_vfy_t(const uschar * val)
++{ return (*val == 'y' || *val == 'n') && val[1] == '\0'; }
+ static BOOL dmarc_tag_vfy_v(const uschar * val)
+ { return Ustrcmp(val, "DMARC1") == 0; }
+ 
+@@ -164,6 +167,7 @@ typedef struct dmarc_policy_record {
+   const uschar * rua;
+   const uschar * ruf;
+   const uschar * sp;
++  const uschar * t;
+   const uschar * v;
+ } dmarc_policy_record;
+ 
+@@ -188,6 +192,7 @@ tag policy_tags[] = {
+   TAG(rua, FALSE),
+   TAG(ruf, FALSE),
+   TAG(sp, TRUE),
++  TAG(t, TRUE),
+   TAG(v, FALSE),
+ };
+ #undef TAG
+@@ -383,6 +388,7 @@ hardwired; the admin should instead do this in the ACLs.  */
+ 
+ if (!dmarc_abort && !sender_host_authenticated)
+   {
++  BOOL lowered = FALSE;		/* t=y lowered the policy to apply */
+ /* RFC 7489 6.3 :- defaults for policy record tags */
+   dmarc_policy_record dmarc_parsed = {
+     .adkim =	US"r",
+@@ -624,22 +630,34 @@ use the sp.  Otherwise use the p. */
+ /* RFC 7489 6.6.2 step 6 - dispose of no-alignment per discovered policy */
+   else
+     {
+-    dmarc_status = dmarc_domain_policy;
+-    if (Ustrcmp(dmarc_domain_policy, "none") == 0)
++/* RFC 9989 4.7 - with t=y the domain owner is testing the policy and asks
++for the one a level below it to be applied; $dmarc_domain_policy stays as
++published */
++    const uschar * policy = dmarc_domain_policy;
++
++    if (  dmarc_parsed.t && *dmarc_parsed.t == 'y'
++       && Ustrcmp(policy, "none") != 0)
++      {
++      policy = Ustrcmp(policy, "reject") == 0 ? US"quarantine" : US"none";
++      lowered = TRUE;
++      }
++
++    dmarc_status = policy;
++    if (Ustrcmp(policy, "none") == 0)
+       {							/* Accept and report */
+       dmarc_policy = DMARC_POLICY_NONE;
+       dmarc_pass_fail = US"none";
+       dmarc_status_text = US"None, Accept";
+       dmarc_action = DMARC_RESULT_ACCEPT;
+       }
+-    else if (Ustrcmp(dmarc_domain_policy, "quarantine") == 0)
++    else if (Ustrcmp(policy, "quarantine") == 0)
+       {							/* Explicit quarantine*/
+       dmarc_policy = DMARC_POLICY_QUARANTINE;
+       dmarc_pass_fail = US"fail";
+       dmarc_status_text = US"Quarantine";
+       dmarc_action = DMARC_RESULT_QUARANTINE;
+       }
+-    else if (Ustrcmp(dmarc_domain_policy, "reject") == 0)
++    else if (Ustrcmp(policy, "reject") == 0)
+       {							/* Explicit reject */
+       dmarc_policy = DMARC_POLICY_REJECT;
+       dmarc_pass_fail = US"fail";
+@@ -652,6 +670,11 @@ use the sp.  Otherwise use the p. */
+       dmarc_status_text = US"Internal Policy Error";
+       dmarc_action = DMARC_RESULT_TEMPFAIL;
+       }
++
++    /* Only the disposition is lowered: the message did fail the published
++    policy, so authres says "fail" and a failure report is still due */
++    if (lowered)
++      dmarc_pass_fail = US"fail";
+     }
+ 
+   if (has_dmarc_record && !dmarc_abort)
+@@ -684,7 +707,7 @@ use the sp.  Otherwise use the p. */
+ 
+     /* Forensic reporting */
+ 
+-    dmarc_maybe_send_forensic(dmarc_parsed.ruf);
++    dmarc_maybe_send_forensic(dmarc_parsed.ruf, lowered);
+     }
+   }
+ 
