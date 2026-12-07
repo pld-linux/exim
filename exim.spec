@@ -24,7 +24,7 @@ Summary(pl.UTF-8):	Agent Transferu Poczty Uniwersytetu w Cambridge
 Summary(pt_BR.UTF-8):	Servidor de correio eletrônico exim
 Name:		exim
 Version:	4.100.3
-Release:	3
+Release:	4
 Epoch:		2
 License:	GPL v2+
 Group:		Networking/Daemons/SMTP
@@ -74,6 +74,7 @@ Patch16:	%{name}-dmarc-txt-record.patch
 Patch17:	%{name}-dmarc-empty-tag.patch
 Patch18:	%{name}-dmarc-ruf-size.patch
 Patch19:	%{name}-dmarc-test-mode.patch
+Patch20:	%{name}-reply-address-newsize.patch
 URL:		https://www.exim.org/
 %{?with_sasl:BuildRequires:	cyrus-sasl-devel >= 2.1.0}
 BuildRequires:	db-devel
@@ -228,6 +229,7 @@ Pliki nagłówkowe dla Exima.
 %patch -P17 -p1
 %patch -P18 -p1
 %patch -P19 -p1
+%patch -P20 -p1
 
 # fixup version
 sed -i 's/^[[:space:]]*#define[[:space:]]\+EXIM_RELEASE_VERSION[[:space:]]\+".*"/#define EXIM_RELEASE_VERSION "%{version}"/' src/version.h
