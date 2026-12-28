@@ -23,15 +23,15 @@ Summary:	University of Cambridge Mail Transfer Agent
 Summary(pl.UTF-8):	Agent Transferu Poczty Uniwersytetu w Cambridge
 Summary(pt_BR.UTF-8):	Servidor de correio eletrônico exim
 Name:		exim
-Version:	4.100.3
-Release:	4
+Version:	4.100.4
+Release:	1
 Epoch:		2
 License:	GPL v2+
 Group:		Networking/Daemons/SMTP
 Source0:	https://ftp.exim.org/pub/exim/exim4/%{name}-%{version}.tar.bz2
-# Source0-md5:	1324749436b30ab7c53b5f225e9eb1c1
+# Source0-md5:	85db9ddb11387c6f00393bd62e93b55e
 Source1:	https://ftp.exim.org/pub/exim/exim4/%{name}-html-%{version}.tar.bz2
-# Source1-md5:	fe411a44f3065be5963d38099adec3b2
+# Source1-md5:	e798608192d4cc52ae0ffbd22a69ecd0
 Source2:	%{name}.init
 Source3:	%{name}.cron.db
 Source4:	%{name}4.conf
@@ -74,7 +74,17 @@ Patch16:	%{name}-dmarc-txt-record.patch
 Patch17:	%{name}-dmarc-empty-tag.patch
 Patch18:	%{name}-dmarc-ruf-size.patch
 Patch19:	%{name}-dmarc-test-mode.patch
-Patch20:	%{name}-reply-address-newsize.patch
+Patch20:	%{name}-dkim-nul-line.patch
+Patch21:	%{name}-dkim-send-wireformat.patch
+Patch22:	%{name}-readsocket-stale-fd.patch
+Patch23:	%{name}-imapfolder-overflow.patch
+Patch24:	%{name}-rfc2047-long-string.patch
+Patch25:	%{name}-spf-reset.patch
+Patch26:	%{name}-smtp-close-pending.patch
+Patch27:	%{name}-dmarc-ruf-control-chars.patch
+Patch28:	%{name}-local-scan-dlerror.patch
+Patch29:	%{name}-smtp-rcptdomainmax-skip.patch
+Patch30:	%{name}-smtp-rcpt-timeout-loss.patch
 URL:		https://www.exim.org/
 %{?with_sasl:BuildRequires:	cyrus-sasl-devel >= 2.1.0}
 BuildRequires:	db-devel
@@ -230,6 +240,16 @@ Pliki nagłówkowe dla Exima.
 %patch -P18 -p1
 %patch -P19 -p1
 %patch -P20 -p1
+%patch -P21 -p1
+%patch -P22 -p1
+%patch -P23 -p1
+%patch -P24 -p1
+%patch -P25 -p1
+%patch -P26 -p1
+%patch -P27 -p1
+%patch -P28 -p1
+%patch -P29 -p1
+%patch -P30 -p1
 
 # fixup version
 sed -i 's/^[[:space:]]*#define[[:space:]]\+EXIM_RELEASE_VERSION[[:space:]]\+".*"/#define EXIM_RELEASE_VERSION "%{version}"/' src/version.h
@@ -333,6 +353,7 @@ LOOKUP_JSON_LIBS=-ljansson
 # for static
 LOOKUP_LIBS+=-ljansson
 %endif
+HAVE_LOCAL_SCAN=yes
 DLOPEN_LOCAL_SCAN=yes
 EOF
 

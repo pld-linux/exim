@@ -1,0 +1,88 @@
+smtp transport: do not bounce recipients held back by LIMITS RCPTDOMAINMAX
+Addresses waiting for a transaction of their own are marked SKIP, and this was
+undone only after a successful transaction.  After any other end (connection
+lost, 4xx or 5xx to the message, no recipient accepted, RCPT timeout, last
+message allowed on the connection) they bounced without having been tried.
+
+--- a/src/transports/smtp.c
++++ b/src/transports/smtp.c
+@@ -4004,6 +4004,21 @@
+ #endif
+ 
+ 
++#ifndef DISABLE_ESMTP_LIMITS
++/* Addresses held back by a peer limit of one recipient domain per transaction
++are marked SKIP.  Nothing outside the transaction knows that value (deliver.c
++would bounce them) so it has to be replaced on every way out of one. */
++
++static void
++unskip_addresses(address_item * addrlist, int rc)
++{
++for (address_item * addr = addrlist; addr; addr = addr->next)
++  if (addr->transport_return == SKIP)
++    addr->transport_return = rc;
++}
++#endif
++
++
+ /*************************************************
+ *       Deliver address list to given host       *
+ *************************************************/
+@@ -4945,6 +4960,12 @@
+       }
+     }
+ 
++#ifndef DISABLE_ESMTP_LIMITS
++  /* A temporary error defers the held back addresses too.  A permanent one is
++  only for the domain it was given for; they stay SKIP until END_OFF. */
++  if (set_rc == DEFER)
++    unskip_addresses(addrlist, PENDING_DEFER);
++#endif
+   set_errno(addrlist, save_errno, set_message, set_rc, pass_message, host,
+ #ifdef EXPERIMENTAL_DSN_INFO
+ 	    sx->smtp_greeting, sx->helo_response,
+@@ -4988,6 +5009,11 @@
+     sx->send_rset, f.continue_more, yield, sx->first_addr ? "not " : "");
+ 
+ if (sx->completed_addr && sx->ok && sx->send_quit)
++  {
++#ifndef DISABLE_ESMTP_LIMITS
++  /* Any that we marked as skipped, reset to do now */
++  unskip_addresses(addrlist, PENDING_DEFER);
++#endif
+   if (mail_limit = continue_sequence >= sx->max_mail)
+     {
+     DEBUG(transport)
+@@ -5062,12 +5088,6 @@
+ 	continue_fd = sx->cctx.sock;
+ 	if (sx->first_addr)		/* More addresses still to be sent */
+ 	  {				/*   for this message              */
+-#ifndef DISABLE_ESMTP_LIMITS
+-	  /* Any that we marked as skipped, reset to do now */
+-	  for (address_item * a = sx->first_addr; a; a = a->next)
+-	    if (a->transport_return == SKIP)
+-	      a->transport_return = PENDING_DEFER;
+-#endif
+ 	  continue_sequence++;				/* for consistency */
+ 	  pipelining_active = sx->pipelining_used;	/* was cleared at DATA */
+ 	  goto SEND_MESSAGE;
+@@ -5187,6 +5207,7 @@
+ 		    &sx->delivery_start);
+       }
+     }
++  }
+ 
+ /* End off tidily with QUIT unless the connection has died or the socket has
+ been passed to another process. */
+@@ -5211,6 +5232,11 @@
+ 
+ END_OFF:
+ 
++#ifndef DISABLE_ESMTP_LIMITS
++/* Any still marked as skipped were not tried on this host */
++unskip_addresses(addrlist, DEFER);
++#endif
++
+ /* Close the socket, and return the appropriate value, first setting
+ works because the NULL setting is passed back to the calling process, and
+ remote_max_parallel is forced to 1 when delivering over an existing connection,

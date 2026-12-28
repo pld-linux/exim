@@ -1,0 +1,26 @@
+Subject: smtp transport: a close before end-of-data does not deliver the message
+PENDING_OK only means that the RCPT command was accepted.  Upstream d0e4bb183
+(Bug 3059) took it for a final result, so a connection closed or reset between
+RCPT and the end of the message body dropped the message as delivered.
+
+--- a/src/transports/smtp.c
++++ b/src/transports/smtp.c
+@@ -4833,14 +4833,16 @@
+ 	we could send QUIT, do TLS close, etc - it is a message error.
+ 	If not, and all the recipients have been dealt with, call such a close
+ 	no error at all; each address_item should have a suitable result already
+-	(2xx: PENDING_OK, 4xx: DEFER, 5xx: FAIL).
++	(4xx: DEFER, 5xx: FAIL).  PENDING_OK (2xx to the RCPT) is no such result:
++	the message has not been handed over.
+ 	Otherwise, it is a non-message error. */
+ 
+ 	if (!(message_error = Ustrncmp(smtp_command,"end ",4) == 0))
+ 	  {
+ 	  address_item * addr;
+ 	  for (addr = sx->addrlist; addr; addr = addr->next)
+-	    if (addr->transport_return == PENDING_DEFER)
++	    if (  addr->transport_return == PENDING_DEFER
++	       || addr->transport_return == PENDING_OK)
+ 	      break;
+ 	  if (!addr)	/* all rcpts fates determined */
+ 	    {

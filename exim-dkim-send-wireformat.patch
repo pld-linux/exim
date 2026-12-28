@@ -1,0 +1,19 @@
+From: David Carter <dpc22@cam.ac.uk>
+Subject: DKIM: fix send vs. connection closes.  Bug 3265
+Upstream: https://code.exim.org/exim/exim/commit/3b20a6af86d0d49165e9c2c345813c86d3c58cfe
+After a host closed the connection while the signed headers were being sent,
+the body went to the next host with bare LF line ends and no dot-stuffing.
+
+--- a/src/miscmods/dkim_transport.c
++++ b/src/miscmods/dkim_transport.c
+@@ -222,7 +222,10 @@ if (  (  dkim_signature
+       )
+    || !write_chunk(tctx, hdrs, hsize)
+    )
++  {
++  f.spool_file_wireformat = save_wireformat;
+   return FALSE;
++  }
+ 
+ f.spool_file_wireformat = save_wireformat;
+ tctx->options = save_options | topt_no_headers | topt_continuation;

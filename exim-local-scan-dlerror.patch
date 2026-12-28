@@ -1,0 +1,14 @@
+local_scan dlopen: dlerror() returns NULL when the library loaded but was
+refused (another ABI version, no local_scan() in it), and strlen() of it
+crashed the receiving process instead of giving a temporary rejection.
+
+--- a/src/local_scan.c
++++ b/src/local_scan.c
+@@ -38,6 +38,7 @@
+ 
+         base_msg=US"Local configuration error - local_scan() library failure\n";
+         error_msg = dlerror() ;
++        if (!error_msg) error_msg = "see the exim log" ;
+ 
+         final_length = strlen(base_msg) + strlen(error_msg) + 1 ;
+         final_msg = (char*)malloc( final_length*sizeof(char) ) ;

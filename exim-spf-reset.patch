@@ -1,0 +1,27 @@
+From: Jeremy Harris <jgh146exb@wizmail.org>
+Subject: SPF: ensure variables not re-used past RSET
+Upstream: https://code.exim.org/exim/exim/commit/b93273facf087e6d3f13012b9ef583f2d804fe12
+$spf_used_domain and the result used by DMARC stayed from the previous message
+of the connection when the ACL ran no SPF check for the current one.
+
+--- a/src/miscmods/spf.c
++++ b/src/miscmods/spf.c
+@@ -353,6 +353,8 @@ static void
+ spf_smtp_reset(void)
+ {
+ spf_header_comment = spf_received = spf_result = spf_smtp_comment = NULL;
++spf_used_domain = NULL;
++spf_response = NULL;
+ spf_result_guessed = FALSE;
+ }
+ 
+--- a/src/miscmods/spf_perl.c
++++ b/src/miscmods/spf_perl.c
+@@ -134,6 +134,7 @@ static void
+ spf_smtp_reset(void)
+ {
+ spf_header_comment = spf_received = spf_result = spf_smtp_comment = NULL;
++spf_used_domain = NULL;
+ spf_result_guessed = FALSE;
+ }
+ 

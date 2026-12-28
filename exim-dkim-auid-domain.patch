@@ -208,8 +208,8 @@ $dkim_verify_status.
      This variable can be overwritten, with any value, using an ACL 'set'
      modifier.
  
---- a/exim-html-4.100.3/exim-html-4.100.3/doc/html/spec_html/ch-dkim_spf_srs_and_dmarc.html
-+++ b/exim-html-4.100.3/exim-html-4.100.3/doc/html/spec_html/ch-dkim_spf_srs_and_dmarc.html
+--- a/exim-html-4.100.4/exim-html-4.100.4/doc/html/spec_html/ch-dkim_spf_srs_and_dmarc.html
++++ b/exim-html-4.100.4/exim-html-4.100.4/doc/html/spec_html/ch-dkim_spf_srs_and_dmarc.html
 @@ -720,6 +720,16 @@
  DKIM verification. It may of course also mean that the signature is forged.
  </p>

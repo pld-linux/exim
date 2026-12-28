@@ -1,0 +1,101 @@
+From: Jeremy Harris <jgh146exb@wizmail.org>
+Subject: Harden 2047-quoting; fix UAF (Bug 3300)
+Upstream: https://code.exim.org/exim/exim/commit/23245a765dbdbda018bc4140357904510477d536
+Upstream: https://code.exim.org/exim/exim/commit/57cd4efce35088d419e4763f56a3c37271594745
+Upstream: https://code.exim.org/exim/exim/commit/581f841504f378a4591b4193971fa7a0407f6f8e
+Upstream: https://code.exim.org/exim/exim/commit/de9a3aaf152b0123734968d7cf6e7cd009d258f5
+${rfc2047:} dereferenced NULL once the result hit the string size limit
+(about 4500 non-ASCII characters), and could copy the encoded-word leader from
+a freed block when the string moved to a new one.
+
+--- a/src/functions.h
++++ b/src/functions.h
+@@ -1172,11 +1172,9 @@ g->s = s;
+ /* Append one gstring to another */
+ 
+ static inline gstring *
+-gstring_append(gstring * dest, gstring * item)
++gstring_append(gstring * dest, const gstring * item)
+ {
+-return item
+-  ? dest ? string_catn(dest, item->s, item->ptr) : item
+-  : dest;
++return item ? string_catn(dest, item->s, item->ptr) : dest;
+ }
+ 
+ 
+--- a/src/parse.c
++++ b/src/parse.c
+@@ -874,27 +874,43 @@ Arguments:
+                  more than one encoded-word is generated
+ 
+ Returns:       pointer to the original string, if no quoting needed, or
+-               pointer to allocated memory containing the quoted string
++               pointer to allocated memory containing the quoted string.
++	       Pointer to empty string on error.
+ */
+ 
+ const uschar *
+ parse_quote_2047(const uschar * string, int len, const uschar * charset,
+   BOOL fold)
+ {
+-int line_off = 0, hlen;
++int line_off = 0;
+ BOOL coded = FALSE, first_byte = FALSE;
+-gstring * g = string_fmt_append(NULL, "=?%s?Q?%n",
+-				charset ? charset : US"iso-8859-1", &hlen);
++gstring * leader, * g;
++#define WRAP_POINT 67
+ 
++if (charset)
++  {
++  leader = string_fmt_append(NULL, "=?%s?Q?", charset);
++  if (gstring_length(leader) > WRAP_POINT - 4)
++    /* We were handed a stupid-size charset str */
++    log_write_die(LOG_PANIC_DIE, "Bad charset name");
++  }
++else
++  leader = string_cat(NULL, US"=?iso-8859-1?Q?");
++
++g = gstring_append(NULL, leader);
+ for (const uschar * s = string; len > 0; s++, len--)
+   {
+   int ch = *s;
+ 
+-  if (g->ptr - line_off > 67 && !first_byte)
++  if (!g)
++    goto bad;
++
++  if (gstring_length(g) - line_off > WRAP_POINT && !first_byte)
+     {
+-    g = fold ? string_catn(g, US"?=\n ", 4) : string_catn(g, US"?= ", 3);
+-    line_off = g->ptr;
+-    g = string_catn(g, g->s, hlen);		/* dup the leader */
++    if (!(g = fold ? string_catn(g, US"?=\n ", 4) : string_catn(g, US"?= ", 3)))
++      goto bad;
++    line_off = gstring_length(g);
++    g = gstring_append(g, leader);
+     }
+ 
+   if (  ch < 33 || ch > 126
+@@ -916,6 +932,8 @@ for (const uschar * s = string; len > 0; s++, len--)
+     { g = string_catn(g, s, 1); first_byte = FALSE; }
+   }
+ 
++if (!g)
++  goto bad;
+ if (coded)
+   string = string_from_gstring(g = string_catn(g, US"?=", 2));
+ else
+@@ -923,7 +941,11 @@ else
+ 
+ gstring_release_unused(g);
+ return string;
++
++bad:
++  return US"";
+ }
++#undef WRAP_POINT
+ 
+ 
+ 

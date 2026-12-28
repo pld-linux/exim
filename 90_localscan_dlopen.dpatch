@@ -5,14 +5,12 @@ Description: Allow one to use and switch between different local_scan functions
  MERLIN for SA-Exim and minor/major API version tracking
 Author: David Woodhouse, Derrick 'dman' Hudson, Marc MERLIN
 Origin: other, http://marc.merlins.org/linux/exim/files/sa-exim-current/
-Forwarded: https://bugs.exim.org/show_bug.cgi?id=2671
-Last-Update: 2023-09-09
+Forwarded: https://code.exim.org/exim/exim/issues/2671
+Last-Update: 2026-08-15
 
 --- a/src/EDITME
 +++ b/src/EDITME
-@@ -996,14 +996,29 @@ HEADERS_CHARSET="ISO-8859-1"
- # Exim is seen as very low priority. In practice, if you need to, you can
- # define DEFAULT_CRYPT to the name of any function that has the same interface
+@@ -987,10 +987,25 @@ HEADERS_CHARSET="ISO-8859-1"
  # as the traditional crypt() function.
  # *** WARNING *** WARNING *** WARNING *** WARNING *** WARNING ***
  
@@ -38,13 +36,9 @@ Last-Update: 2023-09-09
  # the documentation in "info" format, first fetch the Texinfo documentation
  # sources from the ftp directory and unpack them, which should create files
  # with the extension "texinfo" in the doc directory. You may find that the
- # version number of the texinfo files is different to your Exim version number,
- # because the main documentation isn't updated as often as the code. For
 --- a/src/config.h.defaults
 +++ b/src/config.h.defaults
-@@ -29,14 +29,16 @@ Do not put spaces between # and the 'def
- #define AUTH_HEIMDAL_GSSAPI
- #define AUTH_PLAINTEXT
+@@ -31,10 +31,12 @@ Do not put spaces between # and the 'def
  #define AUTH_SPA
  #define AUTH_TLS
  
@@ -57,11 +51,11 @@ Last-Update: 2023-09-09
  #define CONFIGURE_FILE
  #define CONFIGURE_FILE_USE_EUID
  #define CONFIGURE_FILE_USE_NODE
- #define CONFIGURE_GROUP
- #define CONFIGURE_OWNER
---- exim-4.99/src/globals.c~	2026-02-24 21:39:28.000000000 +0100
-+++ exim-4.99/src/globals.c	2026-02-24 21:40:12.503174925 +0100
-@@ -83,6 +83,10 @@ int     dsn_ret                = 0;
+--- a/src/globals.c
++++ b/src/globals.c
+@@ -81,10 +81,14 @@ tls_support tls_out = {
+ uschar *dsn_envid              = NULL;
+ int     dsn_ret                = 0;
  const pcre2_code  *regex_DSN         = NULL;
  const uschar *dsn_advertise_hosts    = NULL;
  
@@ -72,9 +66,13 @@ Last-Update: 2023-09-09
  #ifndef DISABLE_TLS
  BOOL    gnutls_compat_mode     = FALSE;
  BOOL    gnutls_allow_auto_pkcs11 = FALSE;
---- exim-4.99/src/globals.h~	2026-02-24 21:40:38.000000000 +0100
-+++ exim-4.99/src/globals.h	2026-02-24 21:41:12.042955024 +0100
-@@ -128,6 +128,10 @@ extern int      dsn_ret;               /
+ const uschar *hosts_require_alpn = NULL;
+ uschar *openssl_options        = NULL;
+--- a/src/globals.h
++++ b/src/globals.h
+@@ -126,10 +126,14 @@ const extern uschar *tls_advertise_hosts
+ extern uschar  *dsn_envid;             /* DSN envid string */
+ extern int      dsn_ret;               /* DSN ret type*/
  extern const pcre2_code  *regex_DSN;         /* For recognizing DSN settings */
  extern const uschar  *dsn_advertise_hosts;   /* host for which TLS is advertised */
  
@@ -85,11 +83,11 @@ Last-Update: 2023-09-09
  /* Input-reading functions for messages, so we can use special ones for
  incoming TCP/IP. */
  
+ extern const in_processing * rx_prc;
+ 
 --- a/src/local_scan.c
 +++ b/src/local_scan.c
-@@ -4,62 +4,138 @@
- 
- /* Copyright (c) University of Cambridge 1995 - 2009 */
+@@ -6,60 +6,136 @@
  /* Copyright (c) The Exim Maintainers 2021 */
  /* See the file NOTICE for conditions of use and distribution. */
  /* SPDX-License-Identifier: GPL-2.0-or-later */
@@ -270,25 +268,21 @@ Last-Update: 2023-09-09
  /* End of local_scan.c */
 --- a/src/local_scan.h
 +++ b/src/local_scan.h
-@@ -26,14 +26,15 @@ store.c
- 
- /* Some basic types that make some things easier, the Exim configuration
+@@ -29,10 +29,13 @@ store.c
  settings, and the store functions. */
  
  #include <stdarg.h>
  #include <stdint.h>
  #include <sys/types.h>
++
 +#pragma GCC visibility push(default)
++
  #include "config.h"
  #include "mytypes.h"
  #include "store.h"
  
  
- /* Some people (Marc Merlin et al) are maintaining a patch that allows for
- dynamic local_scan() libraries. This code is not yet in Exim proper, but it
-@@ -175,14 +176,17 @@ extern int     body_zerocount;         /
- extern uschar *expand_string_message;  /* Error info for failing expansion */
- extern const uschar *headers_charset;  /* Charset for RFC 2047 decoding */
+@@ -173,10 +176,13 @@ extern const uschar *headers_charset;  /
  extern header_line *header_last;       /* Final header */
  extern header_line *header_list;       /* First header */
  extern BOOL    host_checking;          /* Set when checking a host */
@@ -302,11 +296,7 @@ Last-Update: 2023-09-09
  extern int     recipients_count;       /* Number of recipients */
  extern recipient_item *recipients_list;/* List of recipient addresses */
  extern const unsigned char *sender_address;	/* Sender address */
- extern uschar *sender_host_address;    /* IP address of sender, as chars */
- extern uschar *sender_host_authenticated; /* Name of authentication mechanism */
-@@ -245,9 +249,12 @@ extern uschar * string_copy_function(con
- extern uschar * string_copyn_function(const uschar *, int n);
- extern uschar * string_copy_taint_function(const uschar *, const void * proto_mem);
+@@ -257,7 +263,10 @@ extern uschar * string_copy_taint_functi
  extern pid_t    child_open_exim_function(int *, const uschar *);
  extern pid_t    child_open_exim2_function(int *, uschar *, uschar *, const uschar *);
  extern pid_t    child_open_function(uschar **, uschar **, int, int *, int *, BOOL, const uschar *);
@@ -319,29 +309,23 @@ Last-Update: 2023-09-09
  /* End of local_scan.h */
 --- a/src/readconf.c
 +++ b/src/readconf.c
-@@ -214,14 +214,17 @@ static optionlist optionlist_config[] =
- #ifndef DISABLE_ESMTP_LIMITS
-   { "limits_advertise_hosts", opt_stringptr, {&limits_advertise_hosts} },
+@@ -209,10 +209,13 @@ static optionlist optionlist_config[] =
  #endif
    { "local_from_check",         opt_bool,        {&local_from_check} },
    { "local_from_prefix",        opt_stringptr,   {&local_from_prefix} },
    { "local_from_suffix",        opt_stringptr,   {&local_from_suffix} },
    { "local_interfaces",         opt_stringptr,   {&local_interfaces} },
 +#ifdef DLOPEN_LOCAL_SCAN
-+  { "local_scan_path",          opt_stringptr,   &local_scan_path },
++  { "local_scan_path",          opt_stringptr,   {&local_scan_path} },
 +#endif
  #ifdef HAVE_LOCAL_SCAN
    { "local_scan_timeout",       opt_time,        {&local_scan_timeout} },
  #endif
    { "local_sender_retain",      opt_bool,        {&local_sender_retain} },
    { "localhost_number",         opt_stringptr,   {&host_number_string} },
-   { "log_file_path",            opt_stringptr,   {&log_file_path} },
-   { "log_ports",		opt_stringptr,	 {&log_ports} },
 --- a/src/string.c
 +++ b/src/string.c
-@@ -455,14 +455,15 @@ return ss;
- }
- 
+@@ -470,10 +470,11 @@ return ss;
  
  
  
@@ -353,11 +337,7 @@ Last-Update: 2023-09-09
  *************************************************/
  
  /*
- Argument: string to copy
- Returns:  copy of string in new store with the same taint status
-@@ -500,14 +501,15 @@ Returns:    copy of string in new store
- */
- 
+@@ -515,10 +516,11 @@ Returns:    copy of string in new store
  uschar *
  string_copyn_function(const uschar * s, int n)
  {
@@ -369,5 +349,3 @@ Last-Update: 2023-09-09
  
  /*************************************************
  *     Copy and save string in malloc'd store     *
- *************************************************/
- 

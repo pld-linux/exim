@@ -1,0 +1,170 @@
+From: Jeremy Harris <jgh146exb@wizmail.org>
+Subject: fix buffer overflow in ${imapfolder }
+Upstream: https://code.exim.org/exim/exim/commit/7612596127d7b3a757a6f1b232e9ac89041b9dc4
+The fixed-size stack buffer could be overrun by one byte.
+
+--- a/src/functions.h
++++ b/src/functions.h
+@@ -1122,6 +1122,18 @@ string_cat(gstring * g, const uschar * s)
+ return string_catn(g, s, Ustrlen(s));
+ }
+ 
++/* append a single character */
++
++static inline gstring * string_addch(gstring * g, uschar ch)
++ WARN_UNUSED_RESULT;
++
++static inline gstring *
++string_addch(gstring * g, uschar ch)
++{
++const uschar * s = &ch;
++return string_catn(g, s, 1);
++}
++
+ 
+ /* sprintf-append to a growable-string */
+ 
+--- a/src/imap_utf7.c
++++ b/src/imap_utf7.c
+@@ -18,17 +18,12 @@ imap_utf7_encode(const uschar * string, const uschar * charset, uschar sep,
+ static uschar encode_base64[64] =
+   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+,";
+ size_t slen;
+-const uschar * sptr;
++const uschar * sptr, * s;
+ gstring * yield = NULL;
+ int i = 0;	/* compiler quietening */
+ uschar c = 0;	/* compiler quietening */
+-BOOL base64mode = FALSE;
+-BOOL lastsep = FALSE;
+-uschar utf16buf[256];
+-uschar *utf16ptr;
+-const uschar * s;
+-uschar outbuf[256];
+-uschar *outptr = outbuf;
++BOOL base64mode = FALSE, lastsep = FALSE;
++uschar utf16buf[256], * utf16ptr;
+ #if HAVE_ICONV
+ iconv_t icd;
+ #endif
+@@ -76,7 +71,7 @@ while (slen > 0)
+   if (  iconv(icd, (ICONV_ARG2_TYPE)&sptr, &slen, CSS &utf16ptr, &left)
+ 		== (size_t)-1
+      && errno != E2BIG
+-	 )
++     )
+     {
+     *error = string_sprintf("imapfolder: iconv() failed to convert from %s: %s",
+ 			      charset, strerror(errno));
+@@ -107,7 +102,7 @@ while (slen > 0)
+       /* Encode as modified BASE64 */
+       if (!base64mode)
+         {
+-        *outptr++ = '&';
++	yield = string_addch(yield, '&');
+         base64mode = TRUE;
+         i = 0;
+         }
+@@ -116,17 +111,17 @@ while (slen > 0)
+ 	{
+ 	case 0:
+ 	  /* Top 6 bits of the first octet */
+-	  *outptr++ = encode_base64[(*s >> 2) & 0x3F];
++	  yield = string_addch(yield, encode_base64[(*s >> 2) & 0x3F]);
+ 	  c = (*s & 0x03); break;
+ 	case 1:
+ 	  /* Bottom 2 bits of the first octet, and top 4 bits of the second */
+-	  *outptr++ = encode_base64[(c << 4) | ((*s >> 4) & 0x0F)];
++	  yield = string_addch(yield, encode_base64[(c << 4) | ((*s >> 4) & 0x0F)]);
+ 	  c = (*s & 0x0F); break;
+ 	case 2:
+ 	  /* Bottom 4 bits of the second octet and top 2 bits of the third */
+-	  *outptr++ = encode_base64[(c << 2) | ((*s >> 6) & 0x03)];
++	  yield = string_addch(yield, encode_base64[(c << 2) | ((*s >> 6) & 0x03)]);
+ 	  /* Bottom 6 bits of the third octet */
+-	  *outptr++ = encode_base64[*s & 0x3F];
++	  yield = string_addch(yield, encode_base64[*s & 0x3F]);
+ 	  i = 0;
+ 	}
+       }
+@@ -142,31 +137,28 @@ while (slen > 0)
+           {
+           case 1:
+ 		/* Remaining bottom 2 bits of the last octet */
+-		*outptr++ = encode_base64[c << 4];
++		yield = string_addch(yield, encode_base64[c << 4]);
+ 		break;
+ 	  case 2:
+ 		/* Remaining bottom 4 bits of the last octet */
+-		*outptr++ = encode_base64[c << 2];
++		yield = string_addch(yield, encode_base64[c << 2]);
+ 	  }
+-	*outptr++ = '-';
++	yield = string_addch(yield, '-');
+ 	base64mode = FALSE;
+ 	}
+ 
+-      if (*++s == sep)
+-	{
+-	if (!lastsep)
+-	  {
+-	  *outptr++ = '.';
+-	  lastsep = TRUE;
+-	  }
+-	}
+-      else
++      if (*++s != sep)
+         {
+-        *outptr++ = *s;
++	yield = string_catn(yield, s, 1);
+         if (*s == '&')
+-	  *outptr++ = '-';
++	  yield = string_addch(yield, '-');
+ 	lastsep = FALSE;
+         }
++      else if (!lastsep)
++	{
++	yield = string_addch(yield, '.');
++	lastsep = TRUE;
++	}
+ 
+       s++;
+       }
+@@ -175,13 +167,6 @@ while (slen > 0)
+       *error = string_sprintf("imapfolder: illegal character '%c'", s[1]);
+       return NULL;
+       }
+-
+-    if (outptr > outbuf + sizeof(outbuf) - 3)
+-      {
+-      yield = string_catn(yield, outbuf, outptr - outbuf);
+-      outptr = outbuf;
+-      }
+-
+     }
+   } /* End of input string */
+ 
+@@ -191,20 +176,19 @@ if (base64mode)
+     {
+     case 1:
+       /* Remaining bottom 2 bits of the last octet */
+-      *outptr++ = encode_base64[c << 4];
++      yield = string_addch(yield, encode_base64[c << 4]);
+       break;
+     case 2:
+       /* Remaining bottom 4 bits of the last octet */
+-      *outptr++ = encode_base64[c << 2];
++      yield = string_addch(yield, encode_base64[c << 2]);
+     }
+-  *outptr++ = '-';
++  yield = string_addch(yield, '-');
+   }
+ 
+ #if HAVE_ICONV
+ iconv_close(icd);
+ #endif
+ 
+-yield = string_catn(yield, outbuf, outptr - outbuf);
+ gstring_trim_trailing(yield, '.');
+ 
+ return string_from_gstring(yield);

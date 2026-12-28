@@ -1,0 +1,16 @@
+From: Jeremy Harris <jgh146exb@wizmail.org>
+Subject: minor hardening (readsock part)
+Upstream: https://code.exim.org/exim/exim/commit/2e224d249350ea3a8e8a6c9cb0e35019d08748f8
+After a failed connect the closed descriptor stayed in the cached handle; the
+next ${readsocket} for that socket wrote its request to it and closed it again.
+
+--- a/src/lookups/readsock.c
++++ b/src/lookups/readsock.c
+@@ -125,6 +125,7 @@ return OK;
+ 
+ bad:
+   close(cctx->sock);
++  cctx->sock = -1;
+   return FAIL;
+ }
+ 

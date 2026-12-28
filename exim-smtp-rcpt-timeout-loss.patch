@@ -1,0 +1,16 @@
+smtp transport: do not lose accepted recipients after a RCPT timeout
+With CHUNKING the replies to RCPT are read when first_addr already points past
+this transaction.  A timeout then deferred none of its recipients, and those
+accepted before it counted as delivered.
+
+--- a/src/transports/smtp.c
++++ b/src/transports/smtp.c
+@@ -1386,7 +1386,7 @@
+     {
+     uschar * message = string_sprintf("SMTP timeout after RCPT TO:<%s>",
+ 		transport_rcpt_address(addr, sx->conn_args.tblock->rcpt_include_affixes));
+-    set_errno_nohost(sx->first_addr, ETIMEDOUT, message, DEFER, FALSE, &sx->delivery_start);
++    set_errno_nohost(sx->addrlist, ETIMEDOUT, message, DEFER, FALSE, &sx->delivery_start);
+     retry_add_item(addr, addr->address_retry_key, 0);
+     update_waiting = FALSE;
+     return RESP_RCPT_TIMEO;

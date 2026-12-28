@@ -1,0 +1,28 @@
+From: Jeremy Harris <jgh146exb@wizmail.org>
+Subject: DKIM: handle nul bytes in lines
+Upstream: https://code.exim.org/exim/exim/commit/7c0f49e73da97020266d3a86b7ec0a6b0faac6ef
+Relaxed body canonicalization stopped at a nul byte and took the line for
+blank, so a line starting with a nul could be appended to a signed message
+without breaking the signature.
+
+--- a/src/miscmods/pdkim/pdkim.c
++++ b/src/miscmods/pdkim/pdkim.c
+@@ -936,15 +936,11 @@ for (pdkim_bodyhash * b = ctx->bodyhash; b; b = b->next)
+   if (b->canon_method == PDKIM_CANON_RELAXED)
+     {
+     /* Lines with just spaces need to be buffered too */
+-    uschar * cp = line.data;
+     char c;
+ 
+-    while ((c = *cp))
+-      {
+-      if (c == '\r' && cp[1] == '\n') break;
+-      if (c != ' ' && c != '\t') goto hash_process;
+-      cp++;
+-      }
++    for (uschar * cp = line.data; cp < line.data + line.len; cp++)
++      if ((c = *cp) == '\r' && cp[1] == '\n') break;
++      else if (c != ' ' && c != '\t') goto hash_process;
+ 
+     b->num_buffered_blanklines++;
+     goto hash_skip;

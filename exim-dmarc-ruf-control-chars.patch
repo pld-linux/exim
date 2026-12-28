@@ -1,0 +1,31 @@
+DMARC: ignore a ruf= URI with a space or control character.  The record is
+taken from the DNS of the domain in From:, so a newline in it added headers
+(Bcc:) and body text of the sender's choice to the forensic report.
+
+--- a/src/miscmods/dmarc_common.c
++++ b/src/miscmods/dmarc_common.c
+@@ -204,12 +204,23 @@
+ for (int c = 0; ruf[c]; c++)
+   {
+   /* RFC 3986 3.1 scheme is caseless; RFC 5321 2.4 local-part is not */
+-  const uschar * recipient = ruf[c];
++  const uschar * recipient = ruf[c], * s;
+   if (strncmpic(recipient, US"mailto:", 7))
+     continue;
+   /* Move to first character past the colon */
+   recipient += 7;
+   recipient = string_copyn(recipient, dmarc_uri_len(recipient));
++
++  /* RFC 3986 2 :- a URI has no spaces or control characters.  This one is
++  from the DNS, and a newline in it would add headers to the report. */
++  for (s = recipient; *s > ' ' && *s != 127; ) s++;
++  if (*s)
++    {
++    DEBUG(receive)
++      debug_printf_indent("DMARC: bad character in ruf URI; ignored\n");
++    continue;
++    }
++
+   DEBUG(receive)
+     debug_printf_indent("DMARC forensic report to %s%s\n", recipient,
+ 	 host_checking || f.running_in_test_harness ? " (not really)" : "");
