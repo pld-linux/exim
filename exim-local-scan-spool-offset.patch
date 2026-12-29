@@ -1,0 +1,25 @@
+local_scan: the lseek() under a stream with read-ahead made the later fflush()
+fail with EINVAL, and the message got 451. After such a write error the -H file
+was left in the queue without its -D file.
+
+--- a/src/receive.c
++++ b/src/receive.c
+@@ -3982,6 +3982,10 @@
+ supply their own checking code. The local_scan() function is run even when all
+ the recipients have been discarded. */
+ 
++/* An ACL can leave the stream with read-ahead, which a flush after the lseek
++would take back from the wrong offset. */
++
++fflush(spool_data_file);
+ lseek(data_fd, (long int)spool_data_start_offset(message_id), SEEK_SET);
+ 
+ /* Arrange to catch crashes in local_scan(), so that the -D file gets
+@@ -4245,6 +4249,7 @@
+   errmsg = string_sprintf("Spool write error: %s", strerror(errno));
+   log_write(LOG_MAIN, "%s\n", errmsg);
+   Uunlink(spool_name);           /* Lose the data file */
++  Uunlink(spool_fname(US"input", message_subdir, message_id, US"-H"));
+ 
+   if (smtp_input)
+     {

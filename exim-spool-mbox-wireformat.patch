@@ -1,0 +1,43 @@
+spool_mbox: with spool_wireformat the copy of a CHUNKING message made for the
+content scanners ended at the first empty body line (or a line starting with
+NUL) and lost the line ends before it, so the rest was never scanned.
+
+--- a/src/spool_mbox.c
++++ b/src/spool_mbox.c
+@@ -144,24 +144,23 @@
+ 
+   do
+     {
+-    uschar * s;
+-
+     if (!f.spool_file_wireformat || source_file_override)
+       j = fread(buffer, 1, sizeof(buffer), l_data_file);
+     else						/* needs CRLF -> NL */
+-      if ((s = US fgets(CS buffer, sizeof(buffer), l_data_file)))
++      for (j = 0; j < sizeof(buffer); )
+ 	{
+-	uschar * p = s + Ustrlen(s) - 1;
+-
+-	if (*p == '\n' && p[-1] == '\r')
+-	  *--p = '\n';
+-	else if (*p == '\r')
+-	  ungetc(*p--, l_data_file);
+-
+-	j = p - buffer;
++	int c = getc(l_data_file);
++	if (c == '\r')
++	  {
++	  int next = getc(l_data_file);
++	  if (next == '\n')
++	    c = next;
++	  else if (next != EOF)
++	    ungetc(next, l_data_file);
++	  }
++	if (c == EOF) break;
++	buffer[j++] = c;
+ 	}
+-      else
+-	j = 0;
+ 
+     if (j > 0)
+       if (fwrite(buffer, j, 1, mbox_file) != 1)
